@@ -37,4 +37,4 @@ export const ORE = { hp: 60, yield: 3, respawn: 16 }; // ~2-3 s per rock
 export const BEACON = { hp: 120, relight: 2.5 };
 export const BOSS = { hp: 3900, r: 1.7, speed: 2.6, phase2At: 0.5, allyDmgMul: 0.15,
   mercy: 0.13, mercyMax: 0.5 } // every fall in the fight takes this share off his damage;
-export const DROPS = { chance: 0.002, eliteChance: 0.2, pityKills: 190 }; // shiny / void
+export const DROPS = { chance: 0.001, eliteChance: 0.12, pityKills: 280 }; // shiny / void

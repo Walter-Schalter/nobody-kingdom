@@ -14,9 +14,11 @@ export function createInput(el, { onFirst } = {}) {
   el.style.userSelect = el.style.webkitUserSelect = el.style.webkitTouchCallout = 'none';
   el.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    e.preventDefault(); touched();
+    e.preventDefault();
+    const opening = !first; // the touch that leaves the title is never a skill tap
+    touched();
     if (ptr) { trigger(); return; }
-    ptr = { id: e.pointerId, t: e.timeStamp, x: e.clientX, y: e.clientY, moved: 0 };
+    ptr = { id: e.pointerId, t: e.timeStamp, x: e.clientX, y: e.clientY, moved: 0, opening };
     try { el.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
     Object.assign(stick, { active: true, x: e.clientX, y: e.clientY, dx: 0, dy: 0 });
   });
@@ -35,7 +37,7 @@ export function createInput(el, { onFirst } = {}) {
   });
   el.addEventListener('pointerup', (e) => {
     if (e.pointerId !== ptr?.id) return;
-    if (e.timeStamp - ptr.t < TAP_MS && ptr.moved < TAP_PX) trigger();
+    if (!ptr.opening && e.timeStamp - ptr.t < TAP_MS && ptr.moved < TAP_PX) trigger();
     release();
   });
   for (const type of ['pointercancel', 'lostpointercapture']) el.addEventListener(type, (e) => { if (e.pointerId === ptr?.id) release(); });
@@ -46,8 +48,10 @@ export function createInput(el, { onFirst } = {}) {
     const skill = e.code === 'Space' || e.code === 'Enter';
     if (skill && e.target.closest?.('button,input')) return; // let focused UI controls work
     if (!skill && !KEYS[e.code]) return;
-    e.preventDefault(); touched();
-    if (!skill) held.add(e.code); else if (!e.repeat) trigger();
+    e.preventDefault();
+    const opening = !first;
+    touched();
+    if (!skill) held.add(e.code); else if (!e.repeat && !opening) trigger();
   });
   addEventListener('keyup', (e) => held.delete(e.code));
   addEventListener('blur', () => { held.clear(); release(); fire = false; });

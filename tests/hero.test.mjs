@@ -71,7 +71,9 @@ for (const inf of [null, 'shiny', 'void']) {
   test(`kin ${inf}`, () => {
     const G = make({ skill: 'kin', inf }), e = dummy(G, 3.2, 0);
     tap(G); run(G, DT); assert.equal(G.decoys.length, 1);
-    addProjectile(G, { x: 0.5, z: 0, vx: -5, vz: 0, dmg: 5 });
+    const k = G.decoys[0];
+    assert.ok(Math.abs(Math.hypot(k.x, k.z) - 1) < 0.01);
+    addProjectile(G, { x: k.x + 0.5, z: k.z, vx: -5, vz: 0, dmg: 5 });
     let bolts = 0; on(G, 'projectile', ({ p }) => { if (p.friendly) bolts++; });
     run(G, 1); tap(G); run(G, DT);
     assert.ok(e.hp < e.maxHp);
@@ -85,6 +87,15 @@ for (const inf of [null, 'shiny', 'void']) {
     run(G, 12); assert.ok(e.hp < e.maxHp && weak.dead && !G.blades.length);
   });
 }
+test('unsteered rift is weak against the boss', () => {
+  const dmg = (mx) => {
+    const G = make({ skill: 'rift' }); dummy(G, 2.5, 0, { boss: true });
+    let skill = 0; on(G, 'enemyHit', (ev) => { if (ev.src === 'skill') skill += ev.dmg; });
+    G.hero.face = 0; G.input.mx = mx; tap(G); run(G, DT); G.input.mx = 0; run(G, 1);
+    return skill;
+  };
+  assert.ok(dmg(0) < dmg(1) * 0.5);
+});
 test('skills are similarly strong', () => {
   const scene = {
     boss: (G) => dummy(G, 2.8, 0, { boss: true, r: 1.7 }),
@@ -105,6 +116,7 @@ test('skills are similarly strong', () => {
       run(G, 90, () => {
         chase(G);
         const S = G.skill, d = G.decoys[0];
+        G.input.mx = id === 'rift' && S.ready ? Math.cos(G.hero.face) : 0; G.input.mz = G.input.mx && Math.sin(G.hero.face); // rift is steered
         if (id === 'kin' ? (!d && S.ready) || (d && d.t > 6) : id === 'moon' ? S.charge >= 8 && S.ready : S.ready) tap(G);
       });
       dps[id] = +(skill / 90).toFixed(1); total[id] = +(all / 90).toFixed(1);

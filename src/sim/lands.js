@@ -174,7 +174,7 @@ function flight(G, dt) {
   h.airborne = Math.max(0, f.dur - f.t);
   if (k < 1) return;
   S.flight = null; h.airborne = 0;
-  for (const v of propsOf(G, 'vent')) if (near(h, v, v.r + h.r)) v.cd = 3;
+  for (const v of propsOf(G, 'vent')) if (near(h, v, v.r + h.r)) v.cd = G.boss ? 8 : 3;
   hurtAround(G, h.x, h.z, 2.6, 1.8, 9);
   emit(G, 'land', { x: h.x, z: h.z, r: 2.6 });
 }
@@ -186,7 +186,7 @@ function vents(G, dt) {
     const m = Math.hypot(G.input.mx, G.input.mz), c = LAND[v.land];
     const ang = m > 0.1 ? Math.atan2(G.input.mz, G.input.mx) : Math.atan2(c.z - h.z, c.x - h.x);
     const to = landingSpot(G, ang, range(G, 9, 11), c);
-    v.cd = 3; S.flight = { x: h.x, z: h.z, x2: to.x, z2: to.z, t: 0, dur: 0.7 }; h.airborne = 0.7;
+    v.cd = G.boss ? 8 : 3; S.flight = { x: h.x, z: h.z, x2: to.x, z2: to.z, t: 0, dur: 0.7 }; h.airborne = 0.7;
     emit(G, 'launch', { x: h.x, z: h.z, x2: to.x, z2: to.z });
   }
 }

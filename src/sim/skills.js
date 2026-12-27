@@ -6,7 +6,7 @@ import {
 
 // shortcut: tuned against stationary dummies (tests/hero.test.mjs), retune after playtests
 export const TUNE = {
-  rift: { len: 5.5, time: 0.16, recharge: 3.2, dash: 2, tear: 1.4, voidBurst: 2.4 },
+  rift: { len: 5.5, time: 0.16, recharge: 3.2, dash: 2, tear: 1.4, voidBurst: 2.4, steerGrace: 0.6, blindBoss: 0.2, blindRecharge: 6 },
   kin: { cd: 9, life: 7, hp: 160, min: 6, max: 14, r: 3.6 },
   moon: { min: 4, max: 12, perHit: 0.34, dmg: 0.68, rehit: 0.35 },
 };
@@ -16,7 +16,7 @@ export function init(G) {
   const S = G.skill, mem = (G.flags.skills ||= {});
   const K = G.sk = { // transient; only mem.moon and G.skill survive a reload
     charges: S.id === 'rift' ? clamp(Math.floor(S.charge), 0, 2) : 2, recharge: TUNE.rift.recharge,
-    kinCd: 0, dash: null, tears: [], trails: [], orbit: null, fliers: [], hold: 0, holdId: null, wasReady: false,
+    kinCd: 0, steered: -9, dash: null, tears: [], trails: [], orbit: null, fliers: [], hold: 0, holdId: null, wasReady: false,
   };
   if (S.id === 'moon') mem.moon = S.charge; else mem.moon ||= 0;
   if (S.unlocked) placePedestals(G);
@@ -68,6 +68,7 @@ export function update(G, dt) {
     if (!p || p.id !== K.holdId) { K.holdId = p?.id; K.hold = 0; }
     else if ((K.hold += dt) >= (S.id ? 1.2 : 0.35) && S.id !== p.id) equip(G, p.id);
   }
+  if (Math.hypot(G.input.mx, G.input.mz) > 0.2) K.steered = G.t;
   if (S.id === 'rift') tickRift(G, dt);
   if (K.kinCd > 0) K.kinCd -= dt;
   if (G.input.skill && S.unlocked && S.id && !h.dead && !(h.airborne > 0)) USE[S.id](G);
@@ -98,18 +99,19 @@ function sync(G) {
 }
 
 /** Skill damage; returns true if it killed. */
-function hurt(G, e, mul, kx = 0, kz = 0) {
+function hurt(G, e, mul, kx = 0, kz = 0, blind = false) {
   const was = e.dead;
+  if (blind && e.boss) mul *= TUNE.rift.blindBoss;
   G.stats.heroDmg += damageEnemy(G, e, heroDmg(G) * mul, { src: 'skill', kx, kz });
   return !was && e.dead;
 }
-function burst(G, x, z, r, mul, kind, push = 5) {
+function burst(G, x, z, r, mul, kind, push = 5, blind = false) {
   emit(G, 'blast', { x, z, r, kind });
   let kills = 0;
   for (const e of G.enemies) {
     if (e.dead || dist(e, { x, z }) >= r + e.r) continue;
     const a = angTo({ x, z }, e);
-    if (hurt(G, e, mul, Math.cos(a) * push, Math.sin(a) * push)) kills++;
+    if (hurt(G, e, mul, Math.cos(a) * push, Math.sin(a) * push, blind)) kills++;
   }
   return kills;
 }
@@ -143,10 +145,13 @@ function useRift(G) {
   len = Math.max(0, len);
   K.charges--;
   const inf = G.skill.infusion.rift, x = h.x, z = h.z, x2 = x + c * len, z2 = z + s * len;
-  K.dash = { t: 0, x, z, x2, z2, inf, hit: new Set() };
-  h.face = a; h.dash = T.time; h.ghost = Math.max(h.ghost, T.time + 0.1);
-  K.tears.push({ x, z, t: 0.6, r: 2, mul: T.tear, inf });
-  if (inf !== 'void') K.tears.push({ x: x2, z: z2, t: 0.6, r: 2, mul: T.tear, inf });
+  // mashing without steering must not beat the boss; a tap right after lifting the thumb still counts as steered
+  const blind = G.t - K.steered > T.steerGrace;
+  K.dash = { t: 0, x, z, x2, z2, inf, blind, hit: new Set() };
+  h.face = a; h.dash = T.time;
+  if (blind) K.recharge += T.blindRecharge; else h.ghost = Math.max(h.ghost, T.time + 0.1);
+  K.tears.push({ x, z, t: 0.6, r: 2, mul: T.tear, inf, blind });
+  if (inf !== 'void') K.tears.push({ x: x2, z: z2, t: 0.6, r: 2, mul: T.tear, inf, blind });
   if (inf === 'shiny') K.trails.push({ a: { x, z }, b: { x: x2, z: z2 }, t: 2 });
   emit(G, 'skillUse', { id: 'rift', x, z, x2, z2, infusion: inf });
 }
@@ -164,18 +169,18 @@ function updateDash(G, dt) {
   for (const e of G.enemies) {
     if (e.dead || D.hit.has(e.id) || segDist(e, from, h) > 1.2 + e.r) continue;
     D.hit.add(e.id);
-    if (hurt(G, e, TUNE.rift.dash) && D.inf === 'shiny') riftKills(G, 1, e);
+    if (hurt(G, e, TUNE.rift.dash, 0, 0, D.blind) && D.inf === 'shiny') riftKills(G, 1, e);
   }
   if (k < 1) return;
   K.dash = null; h.dash = 0;
-  if (D.inf === 'void') G.wells.push({ id: nid(G), x: D.x2, z: D.z2, r: 3.5, t: 0, life: 1.2 });
+  if (D.inf === 'void') G.wells.push({ id: nid(G), x: D.x2, z: D.z2, r: 3.5, t: 0, life: 1.2, blind: D.blind });
   emit(G, 'skillEnd', { id: 'rift', x: h.x, z: h.z });
 }
 function updateTears(G, dt) {
   const K = G.sk;
   K.tears = K.tears.filter((t) => {
     if ((t.t -= dt) > 0) return true;
-    const kills = burst(G, t.x, t.z, t.r, t.mul, 'rift');
+    const kills = burst(G, t.x, t.z, t.r, t.mul, 'rift', 5, t.blind);
     if (t.inf === 'shiny') riftKills(G, kills, t);
     return false;
   });
@@ -188,7 +193,7 @@ function updateWells(G, dt) {
   G.wells = G.wells.filter((w) => {
     drag(G, w, w.r, 6, dt);
     if ((w.t += dt) < w.life) return true;
-    burst(G, w.x, w.z, 2.8, TUNE.rift.voidBurst, 'void');
+    burst(G, w.x, w.z, 2.8, TUNE.rift.voidBurst, 'void', 5, w.blind);
     return false;
   });
 }
@@ -204,8 +209,11 @@ function useKin(G) {
   if (main) return detonate(G, main);
   if (K.kinCd > 0) { if (live[0]) detonate(G, live[0]); return; }
   K.kinCd = TUNE.kin.cd;
-  plant(G, h.x, h.z, false);
-  emit(G, 'skillUse', { id: 'kin', x: h.x, z: h.z, x2: h.x, z2: h.z, infusion: G.skill.infusion.kin });
+  const { mx, mz } = G.input, a = Math.hypot(mx, mz) > 0.2 ? Math.atan2(mz, mx) : h.face; // behind him, so he is not inside it
+  let x = h.x - Math.cos(a), z = h.z - Math.sin(a);
+  if (!isWalkable(G, x, z)) { x = h.x; z = h.z; }
+  plant(G, x, z, false);
+  emit(G, 'skillUse', { id: 'kin', x, z, x2: x, z2: z, infusion: G.skill.infusion.kin });
 }
 function detonate(G, d) {
   const T = TUNE.kin, absorbed = 1 - Math.max(0, d.hp) / d.maxHp;

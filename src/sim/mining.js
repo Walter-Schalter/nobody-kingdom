@@ -43,7 +43,7 @@ export function hitOre(G, o, dmg, src = 'blade') {
   dropLoot(G, 'ore', ORE.yield * (o.charged ? 3 : 1) * (G.flags.lootMul || 1), o.x, o.z);
   if (o.charged) geodeBurst(G, o);
   const F = (G.flags.mining ||= {});
-  if (G.skill.id && G.stats.mined >= 12 && (!F.shiny || rand(G) < 0.03)
+  if (G.skill.id && G.stats.mined >= 12 && (!F.shiny || rand(G) < 0.01)
     && !G.pickups.some((p) => !p.dead && (p.kind === 'shiny' || p.kind === 'void'))) { F.shiny = true; addPickup(G, 'shiny', 1, o.x, o.z); }
 }
 
