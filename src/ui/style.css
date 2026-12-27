@@ -25,7 +25,7 @@ body { touch-action: none; user-select: none; -webkit-user-select: none; -webkit
 
 /* floating things: positioned by transform from ui.js */
 .float { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; }
-.tag { position: absolute; bottom: 0; left: -105px; width: 210px; text-align: center; }
+.tag { position: absolute; bottom: 0; left: 0; width: max-content; max-width: 210px; transform: translateX(-50%); text-align: center; }
 .tag .name { font: 18px var(--serif); color: var(--gold); }
 .tag .blurb { font: italic 14px var(--serif); }
 .tag .price { display: flex; justify-content: center; gap: 10px; font-weight: 700; font-size: 17px; font-variant-numeric: tabular-nums; }
@@ -97,7 +97,7 @@ body { touch-action: none; user-select: none; -webkit-user-select: none; -webkit
 #ui .overlay button { min-width: 180px; border: 1px solid rgba(255, 217, 138, .45); }
 
 @media (max-height: 500px) {
-  .banner { top: 17%; }
+  .banner { top: calc(98px + var(--st)); }
   .title { padding-top: calc(5vh + var(--st)); }
   .overlay h2 { font-size: 22px; }
   #ui .overlay button { min-height: 44px; }

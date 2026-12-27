@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeState } from '../src/sim/core.js';
+import { createGame, step } from '../src/sim/game.js';
 import { serialize, apply, loadSave, writeSave, clearSave } from '../src/ui/save.js';
 
 const store = new Map();
@@ -38,4 +39,20 @@ test('broken, wrong version and blocked storage give null and never throw', () =
   assert.equal(loadSave(), null); writeSave(makeState()); clearSave();
   delete globalThis.localStorage;
   assert.equal(loadSave(), null);
+});
+
+test('flags of the wrong type or size are dropped and the game still runs', () => {
+  const G = makeState();
+  apply(G, JSON.parse('{"flags":{"lands":7,"seen":[1],"lootMul":"x","rare":{"kind":"gold","x":1,"z":1},"director":{"wave":1e999,"raids":2}},"skill":{"charge":1e308}}'));
+  assert.deepEqual(G.flags, { director: { raids: 2 } });
+  assert.equal(G.skill.charge, 12);
+  apply(G, { flags: { lootMul: 2, rare: { kind: 'void', x: 1, z: 2 } } });
+  assert.deepEqual([G.flags.lootMul, G.flags.rare], [2, { kind: 'void', x: 1, z: 2 }]);
+
+  const bad = [7, 'x', [1], null, true];
+  const keys = ['boss', 'combos', 'director', 'drops', 'lands', 'mining', 'rare', 'secret', 'seen', 'skills', 'lootMul', 'ui'];
+  for (const phase of ['play', 'siege', 'boss', 'won']) for (const v of bad) for (const id of ['rift', 'kin', 'moon']) {
+    const H = createGame({ save: { v: 1, phase, flags: Object.fromEntries(keys.map((k) => [k, v])), skill: { id, charge: 1e308 } }, apply });
+    for (let i = 0; i < 60; i++) step(H);
+  }
 });

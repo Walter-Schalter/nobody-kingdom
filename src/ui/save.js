@@ -8,6 +8,25 @@ const PHASES = ['play', 'siege', 'boss', 'won'];
 const num = (v) => Number.isFinite(v) && v >= 0;
 const obj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const plain = (v) => JSON.parse(JSON.stringify(v));
+const CHARGE_MAX = 12;
+// Drops non-finite numbers (JSON turns 1e999 into Infinity).
+const clean = (v) => (Array.isArray(v) ? v.filter(finite).map(clean)
+  : obj(v) ? Object.fromEntries(Object.entries(v).filter(([k, x]) => k !== '__proto__' && finite(x)).map(([k, x]) => [k, clean(x)])) : v);
+const finite = (v) => typeof v !== 'number' || Number.isFinite(v);
+
+/** Every flag is a per-system object, except the number lootMul and rare {kind,x,z}|null. */
+function applyFlags(G, flags) {
+  for (const [k, v] of Object.entries(flags)) {
+    if (k === 'lootMul') { if (num(v)) G.flags.lootMul = v; continue; }
+    if (k === '__proto__' || !obj(v)) continue;
+    if (k === 'rare' && !(['shiny', 'void'].includes(v.kind) && Number.isFinite(v.x) && Number.isFinite(v.z))) continue;
+    G.flags[k] = clean(v);
+  }
+  const s = G.flags.skills;
+  if (s && 'moon' in s) s.moon = num(s.moon) ? Math.min(s.moon, CHARGE_MAX) : 0;
+  const d = G.flags.director; // the wave indexes the siege's three waves
+  if (d && 'wave' in d) d.wave = num(d.wave) ? Math.min(Math.floor(d.wave), 3) : 0;
+}
 
 export function serialize(G) {
   const lands = {};
@@ -35,9 +54,9 @@ export function apply(G, data) {
   const s = obj(data.skill) ? data.skill : {};
   if (SKILLS.includes(s.id)) G.skill.id = s.id;
   if (s.unlocked === true || G.skill.id) G.skill.unlocked = true;
-  if (num(s.charge)) G.skill.charge = s.charge;
+  if (num(s.charge)) G.skill.charge = Math.min(s.charge, CHARGE_MAX);
   for (const k of SKILLS) { const v = s.infusion?.[k]; if (v === 'shiny' || v === 'void') G.skill.infusion[k] = v; }
-  if (obj(data.flags)) for (const [k, v] of Object.entries(data.flags)) if (k !== '__proto__' && v !== null) G.flags[k] = plain(v);
+  if (obj(data.flags)) applyFlags(G, data.flags);
   if (num(data.hp) && data.hp > 0) { // 0 = saved while dead: stay at full health
     const owned = LANDS.filter((l) => l.id !== 'hearth' && G.lands[l.id].owned).length;
     G.hero.maxHp = HERO.hp + HERO.hpPerLand * owned;

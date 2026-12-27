@@ -28,7 +28,7 @@ let started = false, paused = false, wiped = false;
 const actions = {
   start() { if (!started) { started = true; audio.unlock(); } },
   restart() { wiped = true; save.clearSave(); location.href = location.pathname; },
-  setPaused(p) { paused = p; },
+  setPaused(p) { paused = p; audio.setPaused?.(p); },
   get started() { return started; },
 };
 const store = () => { if (!nosave && !wiped && started) save.writeSave(G); };

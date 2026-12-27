@@ -80,7 +80,7 @@ export function createUI({ root, G, view, input, audio, actions }) {
   const skillHint = el(root, 'skillhint', 'Tap anywhere to use it');
 
   const hasSave = !!loadSave();
-  const title = el(root, 'title', `<h1>Nobody's Kingdom</h1><div class="drag"><div class="thumb"><i></i></div>${hasSave ? 'Drag to continue' : 'Drag to move'}</div><div class="keys">WASD or drag. Space for your skill</div>`);
+  const title = el(root, 'title', `<h1>Nobody's Kingdom</h1><div class="drag"><div class="thumb"><i></i></div>${!hasSave ? 'Drag to move' : G.phase === 'won' ? 'Drag to stay a while' : 'Drag to continue'}</div><div class="keys">WASD or drag. Space for your skill</div>`);
   if (hasSave) newGame(title, '');
 
   const tools = el(root, 'tools');
@@ -106,7 +106,7 @@ export function createUI({ root, G, view, input, audio, actions }) {
     return o;
   }
   function setPause(p) {
-    if (!actions.started || p === !!pause) return;
+    if (!actions.started || p === !!pause || (p && end)) return;
     actions.setPaused(p);
     if (!p) { soundButtons.length = 1; pause.remove(); pause = null; return; }
     pause = overlay('Paused');
@@ -118,6 +118,8 @@ export function createUI({ root, G, view, input, audio, actions }) {
   }
   syncSound();
   addEventListener('keydown', (e) => { if (!e.repeat && (e.key === 'Escape' || e.key.toLowerCase() === 'p')) setPause(!pause); });
+
+  document.addEventListener('visibilitychange', () => { if (document.hidden) setPause(true); });
 
   function showEnd() {
     const s = Math.floor(G.t);
@@ -133,20 +135,22 @@ export function createUI({ root, G, view, input, audio, actions }) {
   }
 
   // ---- banner queue: one at a time, stale ones are dropped
-  let clock = 0, current = null;
+  let clock = 0, current = null, bannerBox = null;
   const queue = [];
-  function say(head, sub = '', keep = 7) {
+  function say(head, sub = '', keep = 7, still = () => true) {
     if (current?.head === head || queue.some((q) => q.head === head)) return;
-    queue.push({ head, sub, until: clock + keep });
+    queue.push({ head, sub, still, until: clock + keep });
   }
   function updateBanner() {
+    if (current && !current.still()) current.end = Math.min(current.end, clock);
     if (current && clock >= current.end) { cls(banner, 'on', false); if (clock >= current.end + 0.35) current = null; }
     while (!current && queue.length) {
       const q = queue.shift();
-      if (q.until < clock) continue;
+      if (q.until < clock || !q.still()) continue;
       current = q; q.end = clock + 2.6;
       text(banner.firstChild, typeof q.head === 'function' ? q.head() : q.head); text(banner.lastChild, q.sub);
       cls(banner, 'on', true);
+      bannerBox = { x0: 0, x1: W, y0: banner.offsetTop, y1: banner.offsetTop + banner.offsetHeight };
     }
   }
   const hit = {}; // land id -> UI time of the last beacon hit
@@ -159,7 +163,7 @@ export function createUI({ root, G, view, input, audio, actions }) {
   on(G, 'waveStart', (e) => say(`Wave ${e.n} of ${e.of}`));
   on(G, 'bossSpawn', () => say(bossTitle));
   on(G, 'bossIntro', () => say(bossTitle));
-  on(G, 'skillUnlock', () => say('Choose a power at the fire', '', 20));
+  on(G, 'skillUnlock', () => say('Choose a power at the fire', '', 20, () => !G.skill.id));
   on(G, 'skillUse', () => (flags.used = true));
   on(G, 'infuse', (e) => say(`${e.kind === 'void' ? 'Void' : 'Shiny'} ${SKILL[e.id]}`, INFUSED[e.id]?.[e.kind], 20));
   on(G, 'secretFound', () => { flags.secret = true; say('Nobody remembers you.', '', 30); });
@@ -174,7 +178,7 @@ export function createUI({ root, G, view, input, audio, actions }) {
       [t.hint, t.name, t.blurb, t.price] = t.firstChild.children;
       tags.set(key, t);
     }
-    t.used = true; return t;
+    return t;
   }
   const arrows = [];
   let nArrows = 0;
@@ -188,6 +192,20 @@ export function createUI({ root, G, view, input, audio, actions }) {
     nArrows++; show(a, true);
     cls(a.firstChild, 'gold', gold);
     move(a, W / 2 + dx * k, H / 2 + dy * k, ` rotate(${Math.atan2(dy, dx).toFixed(2)}rad)`);
+  }
+  // Above the anchor if free, else above or below whatever is in the way; no room = not shown.
+  // The size is read only when the content changes.
+  function place(t, at, key, taken) {
+    show(t, true);
+    if (changed(t, 'size', key + W)) { t.w = t.firstChild.offsetWidth; t.h = t.firstChild.offsetHeight; }
+    const x = Math.max(t.w / 2 + 6, Math.min(W - t.w / 2 - 6, at.x)), y = at.y - 8;
+    const hits = (bottom) => taken.some((r) => x + t.w / 2 > r.x0 && x - t.w / 2 < r.x1 && bottom > r.y0 && bottom - t.h < r.y1);
+    const spots = [y, ...taken.flatMap((r) => [r.y0 - 4, r.y1 + t.h + 4])]
+      .filter((v) => Math.abs(v - y) < 170 && v <= H && !hits(v)).sort((a, b) => Math.abs(a - y) - Math.abs(b - y));
+    if (!spots.length) return;
+    t.used = true;
+    taken.push({ x0: x - t.w / 2, x1: x + t.w / 2, y0: spots[0] - t.h, y1: spots[0] });
+    move(t, x, spots[0]);
   }
   const near = (o, r) => (o.x - G.hero.x) ** 2 + (o.z - G.hero.z) ** 2 < r * r;
 
@@ -232,37 +250,41 @@ export function createUI({ root, G, view, input, audio, actions }) {
     // land pads and pedestals
     for (const t of tags.values()) t.used = false;
     nArrows = 0;
-    let target = null, best = Infinity, visiblePad = false;
-    for (const p of playing ? G.pads : []) {
+    // boxes no label may overprint: the resource row, the hero, then each placed label
+    const taken = [{ x0: 0, x1: W, y0: 0, y1: 48 }];
+    if (bannerBox && banner.c['.on']) taken.push(bannerBox);
+    if (playing) { const feet = view.project(h.x, 0, h.z); taken.push({ x0: hpAt.x - 24, x1: hpAt.x + 24, y0: hpAt.y - 4, y1: feet.y + 6 }); }
+    const d2 = (o) => (o.x - h.x) ** 2 + (o.z - h.z) ** 2;
+
+    let pedestal = null, offPedestal = null;
+    for (const p of playing ? G.pedestals : []) {
+      if (!onScreen(view.project(p.x, 1.4, p.z))) offPedestal ||= p;
+      else if (near(p, 3.5) && (!pedestal || d2(p) < d2(pedestal))) pedestal = p;
+    }
+    if (pedestal) {
+      const t = tag('ped:' + pedestal.id);
+      show(t.hint, false); show(t.price, false);
+      text(t.name, SKILL[pedestal.id]); text(t.blurb, PEDESTAL[pedestal.id]);
+      place(t, view.project(pedestal.x, 1.4, pedestal.z), '', taken);
+    }
+    if (sk.unlocked && !sk.id && offPedestal) arrow(offPedestal, true);
+
+    let target = null, visiblePad = false, named = false;
+    for (const p of playing ? [...G.pads].sort((a, b) => d2(a) - d2(b)) : []) {
       const at = view.project(p.x, 0.3, p.z);
-      if (!onScreen(at)) {
-        const d = (p.x - h.x) ** 2 + (p.z - h.z) ** 2;
-        if (p.canAfford && d < best) { best = d; target = p; }
-        continue;
-      }
+      if (!onScreen(at)) { if (p.canAfford) target ||= p; continue; }
       if (p.canAfford) visiblePad = true;
-      const t = tag('pad:' + p.id), close = near(p, 4), L = LAND[p.id];
-      move(t, close ? Math.max(108, Math.min(W - 108, at.x)) : at.x, at.y - 8);
-      show(t.hint, p.canAfford && ownedCount(G) === 0);
-      show(t.name, close); show(t.blurb, close);
+      const t = tag('pad:' + p.id), L = LAND[p.id], full = !named && !pedestal && near(p, 4);
+      named ||= full;
+      const hint = !pedestal && p.canAfford && ownedCount(G) === 0;
+      show(t.hint, hint); show(t.name, full); show(t.blurb, full); show(t.price, true);
       text(t.name, L.name); text(t.blurb, L.blurb);
       const left = [0, 1].map((i) => Math.max(0, Math.ceil(p.cost[i] - p.paid[i])));
       if (changed(t.price, 'v', left.join())) t.price.innerHTML = ['ember', 'ore'].map((k, i) => (left[i] ? `<span>${ICON[k]} ${left[i]}</span>` : '')).join('');
       cls(t.price, 'poor', !p.canAfford);
+      place(t, at, `${hint}${full}${left}`, taken);
     }
     if (target && !visiblePad) arrow(target, true);
-
-    let offPedestal = null;
-    for (const p of playing ? G.pedestals : []) {
-      const at = view.project(p.x, 1.4, p.z);
-      if (!onScreen(at)) { offPedestal ||= p; continue; }
-      if (!near(p, 3.5)) continue;
-      const t = tag('ped:' + p.id);
-      move(t, Math.max(108, Math.min(W - 108, at.x)), at.y - 8);
-      show(t.hint, false); show(t.price, false);
-      text(t.name, SKILL[p.id]); text(t.blurb, PEDESTAL[p.id]);
-    }
-    if (sk.unlocked && !sk.id && offPedestal) arrow(offPedestal, true);
     for (const t of tags.values()) show(t, t.used);
 
     if (playing) {
