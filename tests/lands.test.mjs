@@ -36,7 +36,7 @@ test('first pad is affordable, partial then complete payment', () => {
   assert.equal(G.pads.length, 1); assert.deepEqual(pad.cost, COST[0]);
   G.res.ember = 4; put(G, pad); run(G, 1.5);
   assert.deepEqual(G.lands.quarry.paid, [4, 0]); assert.equal(claimed.length, 0);
-  G.res.ember = 2; run(G, 1.5);
+  G.res.ember = COST[0][0] - 4; run(G, 1.5);
   assert.ok(G.lands.quarry.owned); assert.equal(claimed.length, 1); assert.equal(G.res.ember, 0);
   assert.equal(G.ores.length, 5); assert.ok(G.pads.length >= 1);
 });

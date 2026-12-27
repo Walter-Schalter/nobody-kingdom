@@ -1,6 +1,6 @@
 // Shared simulation helpers. Pure logic: no DOM, no three.js, runs in Node. Owned by the lead.
 // Angles: direction = (cos a, sin a) in (x, z).
-import { HERO, ENEMY, ELITE, BEACON, BOSS } from './balance.js';
+import { HERO, ENEMY, ELITE, BEACON, BOSS, DMG_PER_LAND } from './balance.js';
 import { LANDS, LAND, landAt } from './landdefs.js';
 
 export const DT = 1 / 60;
@@ -127,7 +127,9 @@ export function killEnemy(G, e, src) {
 }
 export function damageHero(G, dmg, src = '') {
   const h = G.hero;
-  if (h.dead || h.iframe > 0 || h.airborne > 0 || h.ghost > 0 || G.phase === 'won') return false;
+  if (!(dmg > 0) || h.dead || h.airborne > 0 || h.ghost > 0 || G.phase === 'won') return false;
+  if (h.iframe > 0) { if (dmg <= h.lastDmg) return false; dmg -= h.lastDmg; h.lastDmg += dmg; } // a small hit must not shield from a big one
+  else h.lastDmg = dmg;
   h.hp -= dmg; h.iframe = HERO.iframes; h.sinceHit = 0;
   emit(G, 'heroHit', { dmg, src, x: h.x, z: h.z });
   if (h.hp <= 0) { h.hp = 0; h.dead = true; G.stats.deaths++; emit(G, 'heroDied', { x: h.x, z: h.z, src }); }
@@ -244,7 +246,7 @@ export function updatePickups(G, dt) {
 export function spawnEnemy(G, kind, x, z, opts = {}) {
   const b = ENEMY[kind], m = opts.elite ? ELITE : null, hpk = opts.hpMul ?? 1;
   const e = { id: nid(G), kind, x, z, px: x, pz: z, vx: 0, vz: 0, kx: 0, kz: 0, face: angTo({ x, z }, G.hero), t: 0, state: 'walk', st: 0, dead: false,
-    hp: b.hp * hpk * (m ? m.hpMul : 1), speed: b.speed * (m ? 0.9 : 1), dmg: b.dmg * (m ? m.dmgMul : 1), r: b.r * (m ? m.rMul : 1), ember: b.ember * (m ? m.emberMul : 1), elite: !!m, ...opts };
+    hp: b.hp * hpk * (m ? m.hpMul : 1), speed: b.speed * (m ? 0.9 : 1), dmg: b.dmg * (m ? m.dmgMul : 1) * (1 + DMG_PER_LAND * ownedCount(G)), r: b.r * (m ? m.rMul : 1), ember: b.ember * (m ? m.emberMul : 1), elite: !!m, ...opts };
   e.maxHp = e.hp; G.enemies.push(e); emit(G, 'spawn', { e }); return e;
 }
 export const sweep = (arr) => { let j = 0; for (const a of arr) if (!a.dead) arr[j++] = a; arr.length = j; };

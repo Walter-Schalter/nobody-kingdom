@@ -66,7 +66,7 @@ export function update(G, dt) {
   if (S.unlocked && !h.dead) {
     const p = G.pedestals.find((q) => dist(h, q) < q.r);
     if (!p || p.id !== K.holdId) { K.holdId = p?.id; K.hold = 0; }
-    else if ((K.hold += dt) >= 0.35 && S.id !== p.id) equip(G, p.id);
+    else if ((K.hold += dt) >= (S.id ? 1.2 : 0.35) && S.id !== p.id) equip(G, p.id);
   }
   if (S.id === 'rift') tickRift(G, dt);
   if (K.kinCd > 0) K.kinCd -= dt;

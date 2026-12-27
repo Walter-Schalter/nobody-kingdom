@@ -1,6 +1,6 @@
 // Hero: movement, auto attack / mining, health, death. Contract: docs/INTERFACES.md
 import { HERO, BEACON } from './balance.js';
-import { emit, clamp, dist, angTo, angDiff, moveOnLand, applyStatus, damageEnemy, healHero, heroDmg, ownedCount } from './core.js';
+import { emit, on, clamp, dist, angTo, angDiff, moveOnLand, applyStatus, damageEnemy, healHero, heroDmg, ownedCount } from './core.js';
 import * as lands from './lands.js';
 import * as mining from './mining.js';
 
@@ -9,6 +9,7 @@ const ACCEL = 0.08, ICE_ACCEL = 0.7, CHAIN_RESET = 1.2;
 const maxHpFor = (G) => HERO.hp + HERO.hpPerLand * ownedCount(G);
 
 export function init(G) {
+  on(G, 'nearMiss', () => healHero(G, HERO.dodgeHeal)); // dodging late pays, standing still never does
   const h = G.hero;
   h.maxHp = maxHpFor(G); h.hp = Math.min(h.hp, h.maxHp);
   h.atkT = 0; h.deadT = 0; h.lunge = 0; h.dash = 0; h.moving = false; h.mineTarget = null;
