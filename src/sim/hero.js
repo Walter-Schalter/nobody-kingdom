@@ -19,6 +19,7 @@ export function update(G, dt) {
   if (max > h.maxHp) { if (!h.dead) h.hp += max - h.maxHp; h.maxHp = max; }
   if (h.dead) {
     h.moving = false; h.mineTarget = null;
+    if (!h.deadT) G.res.ember = Math.floor(G.res.ember * (1 - HERO.deathLoss)); // now, so the UI can show the loss
     if ((h.deadT += dt) >= HERO.respawn) respawn(G);
     return;
   }
@@ -100,7 +101,6 @@ function respawn(G) {
   const h = G.hero, c = G.lands.hearth;
   Object.assign(h, { dead: false, deadT: 0, x: c.x, z: c.z + 2.5, px: c.x, pz: c.z + 2.5, vx: 0, vz: 0, hp: h.maxHp,
     ghost: 2, iframe: 0, heat: 0, airborne: 0, lunge: 0, dash: 0, sinceHit: 99 });
-  G.res.ember = Math.floor(G.res.ember * (1 - HERO.deathLoss));
   const clear = BEACON.relight + 6;
   for (const e of G.enemies) {
     const d = dist(e, c);
