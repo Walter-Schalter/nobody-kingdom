@@ -68,14 +68,16 @@ void main(){
   float aa = fwidth(d) + 0.001;
   float inside = 1.0 - smoothstep(-aa, aa, d);
   float border = 1.0 - smoothstep(0.075, 0.075 + aa, abs(d + 0.075));
+  float edge = smoothstep(-aa, aa, d) * (1.0 - smoothstep(0.08, 0.08 + aa, d)); // dark rim for contrast on light ground
   float hot = smoothstep(0.75, 1.0, uT);
   float pulse = hot * (0.5 + 0.5 * sin(uTime * 34.0));
-  float alpha = inside * (0.17 + prog * 0.27 + pulse * 0.2);
-  if (uShape == 3 && uRad >= 0.0) alpha = inside * 0.7;
-  if (uShape == 3 && uRad < 0.0) alpha *= 0.65;
-  alpha = max(alpha, border * 0.95);
+  float alpha = inside * (0.32 + prog * 0.18 + pulse * 0.15);
+  if (uShape == 3 && uRad >= 0.0) alpha = inside * 0.78;
+  if (uShape == 3 && uRad < 0.0) alpha *= 0.8;
+  alpha = max(alpha, max(border * 0.98, edge * 0.7));
   if (alpha * uFade < 0.01) discard;
-  gl_FragColor = vec4(mix(uColor, vec3(1.0), border * (0.25 + pulse * 0.5)), alpha * uFade);
+  vec3 c = mix(uColor, vec3(1.0), border * pulse * 0.4);
+  gl_FragColor = vec4(mix(c, vec3(0.03, 0.0, 0.012), edge), alpha * uFade);
   #include <colorspace_fragment>
 }`;
 
@@ -232,5 +234,5 @@ export function createFx(scene, G) {
     telegraphs(dt, t);
   }
 
-  return { softTex, glow: glows.add.bind(glows), burst, coin, streak, bolt, ring, arc, tgFired, projectiles, pickups, update };
+  return { softTex, warm: () => { for (let i = 0; i < 4; i++) tgMesh(i); }, glow: glows.add.bind(glows), burst, coin, streak, bolt, ring, arc, tgFired, projectiles, pickups, update };
 }

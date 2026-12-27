@@ -6,6 +6,7 @@ import { LANDS, LAND, HEX_R } from '../sim/landdefs.js';
 import { PAL } from '../palette.js';
 
 const TAU = Math.PI * 2, KEY = { frost: 'frostLand' };
+const TINT = { forge: 0x60574a }; // the palette's forge brown turns pinkish under the cool light
 const rng = (s) => () => ((s = (s * 16807) % 2147483647) / 2147483647);
 const col = new THREE.Color(), col2 = new THREE.Color();
 const shade = (hex, k, to = 0xffffff) => col.set(hex).lerp(col2.set(k < 0 ? 0x000000 : to), Math.abs(k)).getHex();
@@ -51,8 +52,8 @@ const rear = (R, n, fn) => { for (let i = 0; i < n; i++) { const t = n > 1 ? i /
 
 const SCENERY = {
   hearth(b, R) {
-    for (let i = 0; i < 10; i++) { const a = (i / 10) * TAU; rock(b, Math.cos(a) * 1.15, Math.sin(a) * 1.15, 0.42, 0xa8978a); }
-    for (const [x, z, r] of [[-2.2, 0.8, 1.2], [2.2, 0.6, -1.1]]) b.add('cyl', 0x8a5f42, x, 0.2, z, 0.45, 1.6, 0.45, Math.PI / 2, r * 0.4, 0);
+    for (let i = 0; i < 10; i++) { const a = (i / 10) * TAU; rock(b, Math.cos(a) * 1.15, Math.sin(a) * 1.15, 0.42, 0x7c8682); }
+    for (const [x, z, r] of [[-2.2, 0.8, 1.2], [2.2, 0.6, -1.1]]) b.add('cyl', 0x5c5a46, x, 0.2, z, 0.45, 1.6, 0.45, Math.PI / 2, r * 0.4, 0);
     rear(R, 4, (x, z, i) => i % 3 ? rock(b, x, z, 0.9, 0x8b8f86) : tree(b, x, z, 0.85, 0x3f7a55));
     scatter(R, 36, (x, z) => tuft(b, x, z, 0.8, 0x8fb367)); scatter(R, 10, (x, z) => flower(b, x, z, 0xfff0a8), 2.5);
   },
@@ -83,11 +84,12 @@ const SCENERY = {
     scatter(R, 30, (x, z, i) => b.add('dome', i % 3 ? 0xb793e0 : 0x7fe0d0, x, 0.1, z, 0.3, 0.24, 0.3, 0, 0, 0, 0.5).add('cyl', 0xe8ddc8, x, 0.06, z, 0.08, 0.13, 0.08));
   },
   forge(b, R) {
-    b.add('box', 0x8a6458, 2.6, 0.7, -4.4, 2.2, 1.4, 1.5).add('box', 0x5a3c34, 2.6, 1.55, -4.4, 2.4, 0.35, 1.7).add('box', 0x6e4c42, 3.3, 2.1, -4.6, 0.6, 1.2, 0.6);
-    b.add('box', PAL.fire, 2.6, 0.45, -3.62, 0.9, 0.7, 0.06, 0, 0, 0, 1).add('box', 0xffd060, 2.6, 0.3, -3.6, 0.5, 0.35, 0.06, 0, 0, 0, 1);
+    // kept low: a tall smithy would hide whoever fights on the land behind it
+    b.add('box', 0x776c5a, 2.6, 0.45, -4.4, 1.7, 0.9, 1.2).add('box', 0x4a4438, 2.6, 1.0, -4.4, 1.9, 0.22, 1.4).add('box', 0x5e5646, 3.1, 1.3, -4.6, 0.45, 0.7, 0.45);
+    b.add('box', PAL.fire, 2.6, 0.32, -3.77, 0.7, 0.48, 0.06, 0, 0, 0, 1).add('box', 0xffd060, 2.6, 0.22, -3.75, 0.4, 0.25, 0.06, 0, 0, 0, 1);
     scatter(R, 14, (x, z) => b.add('box', PAL.fire, x, 0.01, z, 0.12, 0.02, 0.5 + R() * 0.9, 0, R() * 3, 0, 1), 2.4);
-    scatter(R, 16, (x, z) => rock(b, x, z, 0.2 + R() * 0.25, 0x86665a), 2.5);
-    rear(R, 3, (x, z) => rock(b, x - 3, z, 1.1, 0x78584e));
+    scatter(R, 16, (x, z) => rock(b, x, z, 0.2 + R() * 0.25, 0x76705c), 2.5);
+    rear(R, 3, (x, z) => rock(b, x - 3, z, 1.1, 0x686452));
   },
   spire(b, R) {
     rear(R, 5, (x, z, i) => { const h = 0.7 + (i % 3) * 0.6; b.add('cyl', 0x9eacc8, x, h / 2, z, 0.55, h, 0.55).add('box', 0xbcc8e0, x, h + 0.08, z, 0.75, 0.16, 0.75); });
@@ -116,7 +118,7 @@ const SCENERY = {
 
 function landMesh(id) {
   const b = new Builder(), R = rng(41 + LANDS.indexOf(LAND[id]) * 977);
-  slab(b, PAL[KEY[id] || id], R);
+  slab(b, TINT[id] ?? PAL[KEY[id] || id], R);
   SCENERY[id](b, R);
   M.beaconPost(b, 0, 0);
   const m = new THREE.Mesh(b.build(), mat());
@@ -139,6 +141,9 @@ export function createWorld(scene, G, fx) {
   const meshes = {}, rise = {};
   const flames = new Pool(root, make((b) => b.add('cone', 0xffc45a, 0, 0.18, 0, 0.3, 0.46, 0.3, 0, 0, 0, 1).add('octa', 0xfff2c0, 0, 0.05, 0, 0.2, 0.28, 0.2, 0, 0, 0, 1)), mat(), 40);
   const halos = new Pool(root, new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2), glowMat({ map: fx.softTex }), 80);
+  const soft = new Pool(root, new THREE.PlaneGeometry(2, 2).rotateX(-0.9), new THREE.MeshBasicMaterial({ map: fx.softTex, transparent: true, depthWrite: false, fog: false }), 16);
+  const wake = Array.from({ length: 7 }, () => new THREE.Vector3());
+  let wakeT = 0, wakeId = null;
   const ringGeo = new THREE.RingGeometry(0.82, 1, 40, 1).rotateX(-Math.PI / 2);
   const relight = LANDS.map(() => null);
   const sails = new THREE.Mesh(make((b) => { for (let i = 0; i < 4; i++) { const a = i * 1.5708; b.add('box', 0x6a4a36, Math.cos(a) * 0.8, Math.sin(a) * 0.8, 0, 1.6, 0.09, 0.08, 0, 0, a).add('box', 0xf2e8cc, Math.cos(a) * 0.95 - Math.sin(a) * 0.2, Math.sin(a) * 0.95 + Math.cos(a) * 0.2, 0, 1.1, 0.36, 0.04, 0, 0, a); } }), mat());
@@ -192,7 +197,7 @@ export function createWorld(scene, G, fx) {
         r.visible = true; r.geometry.setDrawRange(0, Math.floor(prog * 40) * 6);
       } else if (relight[i]) relight[i].visible = false;
       if (l.id === 'gale') { sails.visible = true; sails.position.set(l.x - 3.4, y + 1.15, l.z - 3.55); sails.scale.setScalar(0.65); if (s.lit !== false) sails.rotation.z = t * 0.9; }
-      if (l.id === 'forge' && s.lit !== false && Math.random() < dt * 5) fx.glow(l.x + 3.3, y + 2.8, l.z - 4.6, (Math.random() - 0.5) * 0.4, 1.1, 0, 1.4, 0.14, PAL.fire);
+      if (l.id === 'forge' && s.lit !== false && Math.random() < dt * 5) fx.glow(l.x + 3.1, y + 1.75, l.z - 4.6, (Math.random() - 0.5) * 0.4, 1.1, 0, 1.4, 0.14, PAL.fire);
       if (l.id === 'spore' && s.lit !== false && Math.random() < dt * 4) fx.glow(l.x + (Math.random() - 0.5) * 11, 0.2, l.z + (Math.random() - 0.5) * 11, 0, 0.35, 0, 3, 0.07, 0x9ff0d8);
     }
     firstSync = false;
@@ -218,11 +223,16 @@ export function createWorld(scene, G, fx) {
           break;
         case 'bush': P.put(p.x, 0, p.z, 1, 1, 1, id); if (p.ripe) props.berries.put(p.x, 0, p.z, 1, 1, 1, id); break;
         case 'bramble':
-          P.put(p.x, 0, p.z, p.r || 1, 1, p.r || 1, id, p.burning ? col.setRGB(2.5, 1.1, 0.4) : WHITE);
+          P.put(p.x, 0, p.z, p.r || 1, 1, p.r || 1, id, p.burning ? col.setRGB(2.2, 1.7, 0.4) : WHITE);
           if (p.burning) for (let k = 0; k < 2; k++) if (Math.random() < 0.35) fx.glow(p.x + (Math.random() - 0.5) * 1.4, 0.3, p.z + (Math.random() - 0.5) * 1.4, 0, 2, 0, 0.45, 0.24, k ? PAL.fire : 0xffd060);
           break;
         case 'tower': P.put(p.x, 0, p.z); props.orb.put(p.x, 3.15 + Math.sin(t * 2) * 0.1, p.z, 0.6 + (p.charge || 0) * 0.7, 0.6 + (p.charge || 0) * 0.7, 0.6 + (p.charge || 0) * 0.7, t * (1 + 4 * (p.charge || 0))); break;
-        case 'firefly': { const y = p.y ?? 1.5; P.put(p.x, y + Math.sin(t * 3) * 0.12, p.z); halos.put(p.x, 0.04, p.z, 0.9, 1, 0.9, 0, col.setRGB(0.2, 0.25, 0.2)); if (Math.random() < 0.25) fx.glow(p.x, y, p.z, 0, -0.2, 0, 0.9, 0.08, 0xe8ffe0); break; }
+        case 'firefly': { const y = p.y ?? 1.5; const fy = y + Math.sin(t * 3) * 0.12;
+          if (wakeId !== p.id) { wakeId = p.id; for (const w of wake) w.set(p.x, fy, p.z); }
+          if (t - wakeT > 0.16) { wakeT = t; for (let i = wake.length - 1; i > 0; i--) wake[i].copy(wake[i - 1]); wake[0].set(p.x, fy, p.z); }
+          for (let i = wake.length - 1; i >= 0; i--) { const s = 0.3 - i * 0.033; soft.put(wake[i].x, wake[i].y, wake[i].z, s, s, s, 0, col.set(0xd8f04a)); }
+          soft.put(p.x, fy, p.z, 0.75 + Math.sin(t * 7) * 0.08, 0.75, 0.75, 0, col.set(0xe6ff3c));
+          P.put(p.x, fy, p.z, 1.3, 1.3, 1.3); halos.put(p.x, 0.04, p.z, 0.9, 1, 0.9, 0, col.setRGB(0.2, 0.25, 0.2)); if (Math.random() < 0.25) fx.glow(p.x, y, p.z, 0, -0.2, 0, 0.9, 0.08, 0xe8ffe0); break; }
         case 'stone': P.put(p.x, 0, p.z, 1, 1, 1, id, p.lit ? WHITE : col.setRGB(0.45, 0.45, 0.55)); if (p.lit) halos.put(p.x, 0.05, p.z, 1.4, 1, 1.4, 0, col.setRGB(0.12, 0.18, 0.3)); break;
         case 'relic': P.put(p.x, 0, p.z); if (!p.taken) { props.crown.put(p.x + 0.05, 0.85, p.z, 1, 1, 1, 0.4, WHITE, 0.12, 0.3); halos.put(p.x, 0.05, p.z, 1.6, 1, 1.6, 0, col.setRGB(0.18, 0.15, 0.06)); } break;
         default: P.put(p.x, 0, p.z, 1, 1, 1, p.kind === 'grave' ? ((id % 5) - 2) * 0.18 : 0);
@@ -250,6 +260,7 @@ export function createWorld(scene, G, fx) {
       const p = peds[i];
       let v = pedViews[i];
       if (!v) { v = pedViews[i] = new THREE.Mesh(pedGeo[p.id] ||= M.pedestalGeo(p.id), mat()); root.add(v); }
+      v.geometry = pedGeo[p.id] ||= M.pedestalGeo(p.id);
       const on = G.skill?.id === p.id; // equipped one glows, the others are dimmed
       v.visible = true; v.position.set(p.x, on ? Math.sin(t * 3) * 0.04 : 0, p.z);
       v.material.userData.uDim.value = on ? 0 : 0.35;
@@ -258,13 +269,18 @@ export function createWorld(scene, G, fx) {
     for (let i = peds.length; i < pedViews.length; i++) pedViews[i].visible = false;
   }
 
+  function warm() {
+    padView(0);
+    for (const id of ['rift', 'kin', 'moon']) { const v = new THREE.Mesh(pedGeo[id] = M.pedestalGeo(id), mat()); v.visible = false; root.add(v); pedViews.push(v); }
+  }
+
   return {
-    halos,
+    halos, warm,
     /** halos stays open after sync so actors can add ground light; call end() afterwards. */
     sync(dt, t) {
-      flames.begin(); halos.begin(); ores.begin(); stones.begin(); for (const k in props) props[k].begin();
+      flames.begin(); soft.begin(); halos.begin(); ores.begin(); stones.begin(); for (const k in props) props[k].begin();
       syncLands(dt, t); syncProps(t); syncPads(dt, t);
     },
-    end() { flames.end(); halos.end(); ores.end(); stones.end(); for (const k in props) props[k].end(); },
+    end() { flames.end(); soft.end(); halos.end(); ores.end(); stones.end(); for (const k in props) props[k].end(); },
   };
 }

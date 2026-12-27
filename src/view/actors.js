@@ -19,7 +19,7 @@ export function createActors(scene, G, fx) {
   const marks = new Pool(scene, PRIM.octa, new THREE.MeshBasicMaterial(), 100);
   const kins = new Pool(scene, M.kinGeo(), mat({ rim: 0.3 }), 8);
   const wisps = new Pool(scene, PRIM.ball, glowMat(), 40);
-  const blades = new Pool(scene, M.bladeGeo(), mat(), 16);
+  const blades = new Pool(scene, M.bladeGeo(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.55, depthWrite: false }), 16);
   const wellDisc = new Pool(scene, new THREE.CircleGeometry(1, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x0c0524, transparent: true, opacity: 0.6, depthWrite: false }), 8);
   const wellRing = new Pool(scene, new THREE.RingGeometry(0.86, 1, 40, 1, 0, 5).rotateX(-Math.PI / 2), glowMat({ color: PAL.void, side: THREE.DoubleSide }), 24);
 
@@ -28,7 +28,7 @@ export function createActors(scene, G, fx) {
   const heroG = M.heroGeo(), heroMat = mat({ rim: 0.5 });
   const body = new THREE.Mesh(heroG, heroMat); body.renderOrder = 2;
   const outline = new THREE.Mesh(heroG, new THREE.MeshBasicMaterial({ color: 0xff9a1e, side: THREE.BackSide })); outline.scale.set(1.13, 1.07, 1.13); outline.position.y = -0.05; outline.renderOrder = 2;
-  const xray = new THREE.Mesh(heroG, new THREE.MeshBasicMaterial({ color: 0x8a7446, depthFunc: THREE.GreaterDepth, depthWrite: false })); xray.renderOrder = 1; // shows through scenery
+  const xray = new THREE.Mesh(heroG, new THREE.MeshBasicMaterial({ color: 0xffc04a, depthFunc: THREE.GreaterDepth, depthWrite: false })); xray.renderOrder = 1; // shows through scenery
   const bladeMat = new THREE.MeshBasicMaterial({ vertexColors: true });
   const bladePivot = new THREE.Group(), blade = new THREE.Mesh(M.bladeGeo(), bladeMat); blade.position.x = 0.45; bladePivot.add(blade); bladePivot.position.y = 0.72; bladePivot.scale.setScalar(1.1);
   tilt.add(xray, outline, body, bladePivot);
@@ -41,7 +41,7 @@ export function createActors(scene, G, fx) {
   // ---- boss
   const boss = new THREE.Group(), bossTilt = new THREE.Group(); boss.add(bossTilt); boss.visible = false; scene.add(boss);
   const bossMat = mat({ rim: 0.75 });
-  const robe = 0x6c6494, robeD = 0x3b3458, bone = 0xcfc9ea;
+  const robe = 0x6c6494, robeD = 0x3b3458, bone = 0xaaa3cf;
   const bossBody = new THREE.Mesh(make((b) => {
     b.add('taper', robe, 0, 1.1, 0, 2.0, 2.2, 2.2).add('cyl', robeD, 0, 2.35, 0, 1.2, 0.5, 1.5).add('box', bone, 0, 2.9, 0, 1.0, 0.9, 1.7).add('box', 0x120d22, 0.51, 2.75, 0, 0.05, 0.7, 0.75);
     for (const k of [-1, 1]) b.add('ico', bone, -0.05, 3.25, k * 1.15, 1.25, 0.95, 1.1).add('cone4', bone, -0.1, 3.85, k * 1.35, 0.4, 0.8, 0.4, k * 0.5, 0, 0);
@@ -67,6 +67,13 @@ export function createActors(scene, G, fx) {
   const dying = Array.from({ length: 24 }, () => ({ t: 1, kind: 'shade', x: 0, z: 0, ry: 0, s: 1 }));
   let di = 0;
   const born = new WeakMap();
+  // hit flash: short, dim and rate-limited, or fast multi-hit skills keep everything white
+  const flashed = new WeakMap();
+  const flashing = (e, t, every) => {
+    let f = flashed.get(e);
+    if (e.flash > 0 && (f === undefined || t - f >= every)) flashed.set(e, (f = t));
+    return f !== undefined && t - f < 0.07;
+  };
   function die(e) {
     const P = enemies[e.kind]; if (!P) return;
     const d = dying[di]; di = (di + 1) % dying.length;
@@ -92,8 +99,8 @@ export function createActors(scene, G, fx) {
       if (e.kind === 'shade') y += 0.06;
       col.setRGB(1, 1, 1);
       if (e.chill > 0) col.setRGB(0.42, 0.85, 1.55);
-      if (e.burn > 0) col.setRGB(1.6, 0.85 + Math.sin(t * 20) * 0.1, 0.4);
-      if (e.flash > 0) col.setRGB(6, 6, 6);
+      if (e.burn > 0) col.setRGB(1.5, 1.15 + Math.sin(t * 20) * 0.08, 0.35);
+      if (flashing(e, t, 0.25)) col.multiplyScalar(1.9);
       P.put(x + ox, y, z, sx, sy, sx, -(e.face || 0), col, 0, rz);
       shadows.put(x, 0.025, z, (e.r || 0.5) * 1.15, 1, (e.r || 0.5) * 1.15);
       if (e.elite) crowns.put(x, H * es + 0.45 + Math.sin(t * 3) * 0.08, z, 1.1, 1.1, 1.1, t);
@@ -105,7 +112,7 @@ export function createActors(scene, G, fx) {
     }
     for (const d of dying) if (d.t < 0.14) {
       d.t += dt; const k = d.t / 0.14;
-      enemies[d.kind].put(d.x, 0, d.z, d.s * (1 + k * 0.6), d.s * (1 - k * 0.75), d.s * (1 + k * 0.6), d.ry, col.setRGB(5, 5, 5));
+      enemies[d.kind].put(d.x, 0, d.z, d.s * (1 + k * 0.6), d.s * (1 - k * 0.75), d.s * (1 + k * 0.6), d.ry, col.setRGB(2.4, 2.4, 2.6));
     }
     for (const k in enemies) enemies[k].end();
     crowns.end(); vines.end(); marks.end();
@@ -135,7 +142,7 @@ export function createActors(scene, G, fx) {
     } else bladePivot.rotation.set(0, -1.25, 0.5);
     if (h.heat > 0) { bladeMat.color.setRGB(1.25, 0.62, 0.18); if (Math.random() < 0.6) { const a = hs.face + 1.3; fx.glow(x + Math.cos(a) * (0.8 + Math.random() * 0.8), y + 0.9, z + Math.sin(a) * (0.8 + Math.random() * 0.8), 0, 1.4, 0, 0.35, 0.18, PAL.fire); } }
     else bladeMat.color.setRGB(1, 1, 1);
-    heroMat.color.setScalar(hs.flash > 0 ? 3.5 : 1);
+    heroMat.color.setScalar(hs.flash > 0 ? 2.5 : 1);
     outline.material.color.set(hs.flash > 0 ? 0xffffff : 0xff9a1e);
     foot.position.set(x, 0.05, z); foot.visible = !h.dead; foot.material.opacity = 0.65 + Math.sin(t * 3) * 0.12;
     halos.put(x, 0.045, z, 2.0, 1, 2.0, 0, h.heat > 0 ? col.setRGB(0.4, 0.15, 0.02) : col.setRGB(0.2, 0.14, 0.05));
@@ -167,7 +174,7 @@ export function createActors(scene, G, fx) {
       bossMat.color.setRGB(1, 1, 1);
       if (b.invuln) bossMat.color.setRGB(1.5 + Math.sin(t * 16) * 0.4, 1.5, 2);
       if (b.chill > 0) bossMat.color.setRGB(0.7, 0.95, 1.4);
-      if (b.flash > 0) bossMat.color.setRGB(2.6, 2.6, 2.6);
+      if (flashing(b, t, 0.35)) bossMat.color.multiplyScalar(1.3);
       for (let i = 0; i < 5; i++) {
         if (p2) { const a = t * 1.3 + (i / 5) * TAU; crown.put(Math.cos(a) * 1.05, 4.9 + Math.sin(t * 2.5 + i * 2) * 0.22, Math.sin(a) * 1.05, 1, 1, 1, -a, WHITE, Math.sin(t + i) * 0.5, 0.35); }
         else { const a = (i / 5) * TAU; crown.put(0.12 + Math.cos(a) * 0.38, 4.45, Math.sin(a) * 0.38, 0.85, 0.85, 0.85, -a); }
@@ -203,9 +210,9 @@ export function createActors(scene, G, fx) {
     twin.visible = !!tw;
     for (const b of G.blades || []) {
       const x = at(b, 'x', 'px', alpha), z = at(b, 'z', 'pz', alpha), spin = t * 22;
-      blades.put(x - Math.cos(spin) * 0.8, 0.8, z + Math.sin(spin) * 0.8, 1.15, 1.15, 1.15, spin, col.setRGB(1.1, 1.2, 1.5));
-      halos.put(x, 0.04, z, 1.2, 1, 1.2, 0, col.setRGB(0.16, 0.22, 0.4));
-      fx.glow(x + Math.random() - 0.5, 0.8, z + Math.random() - 0.5, 0, 0, 0, 0.25, 0.2, 0xbfd4ff);
+      blades.put(x - Math.cos(spin) * 0.8, 0.8, z + Math.sin(spin) * 0.8, 1.15, 1.15, 1.15, spin, col.setRGB(0.4, 0.6, 1.1));
+      halos.put(x, 0.04, z, 1.2, 1, 1.2, 0, col.setRGB(0.06, 0.09, 0.22));
+      if (Math.random() < 0.4) fx.glow(x + Math.random() - 0.5, 0.8, z + Math.random() - 0.5, 0, 0, 0, 0.2, 0.14, 0x4a62b0);
     }
     for (const w of G.wells || []) {
       const r = (w.r || 2) * Math.min(1, (w.t ?? 1) * 4 + 0.2);

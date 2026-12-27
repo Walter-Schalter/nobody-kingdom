@@ -8,7 +8,7 @@ const note = (n) => 110 * 2 ** (n / 12);
 
 export function createAudio(G) {
   let ctx = null, master, noiseBuf, ambient, tension, layers = [], voices = 0, muted = false, nextPluck = 0;
-  let streak = 0, streakT = 0, pick = 0, pickT = 0;
+  let paused = false, streak = 0, streakT = 0, pick = 0, pickT = 0;
   const lastPlayed = {};
   try { muted = localStorage.getItem('nk-muted') === '1'; } catch { /* storage blocked */ }
 
@@ -59,7 +59,7 @@ export function createAudio(G) {
   function unlock() {
     wanted = true;
     if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
-    if (ctx) { if (!document.hidden) ctx.resume(); return; }
+    if (ctx) { sync(); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     try {
@@ -72,7 +72,7 @@ export function createAudio(G) {
       // pad layers: root, fifth, third, octave, ninth. More land, more layers.
       layers = [[note(0), 'triangle', 500], [note(7), 'sine', 900], [note(15), 'triangle', 700], [note(12), 'sine', 1200], [note(26), 'sine', 1600]].map(([f, t, c]) => drone(f, t, ambient, c));
       tension = drone(note(-11), 'sawtooth', ambient, 260);
-      ctx.resume();
+      sync();
     } catch { ctx = null; }
   }
   function setMuted(b) {
@@ -80,7 +80,9 @@ export function createAudio(G) {
     try { localStorage.setItem('nk-muted', muted ? '1' : '0'); } catch { /* ignore */ }
     if (master) master.gain.setTargetAtTime(muted ? 0 : 0.7, ctx.currentTime, 0.05);
   }
-  document.addEventListener('visibilitychange', () => { if (ctx) document.hidden ? ctx.suspend() : ctx.resume(); });
+  function sync() { if (ctx) (paused || document.hidden ? ctx.suspend() : ctx.resume()).catch(() => {}); }
+  function setPaused(b) { paused = !!b; sync(); }
+  document.addEventListener('visibilitychange', sync);
 
   let tick = 0;
   on(G, 'tick', () => {
@@ -159,5 +161,5 @@ export function createAudio(G) {
   on(G, 'bossDown', () => { if (ok('down', 1)) { tone(60, { dur: 2, gain: 0.35, to: 25 }); noise({ freq: 2000, to: 80, type: 'lowpass', dur: 2, gain: 0.25 }); } });
   on(G, 'won', () => { if (ok('won', 2)) { chord([12, 19, 24, 28], { dur: 2, spread: 0.18 }); chord([17, 24, 29, 33], { dur: 2, spread: 0.1, delay: 1.1 }); chord([24, 31, 36, 40, 43], { dur: 3.5, spread: 0.1, delay: 2.2 }); } });
 
-  return { unlock, setMuted, get muted() { return muted; } };
+  return { unlock, setMuted, setPaused, get muted() { return muted; } };
 }

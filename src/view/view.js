@@ -54,10 +54,12 @@ export function createView({ canvas, G, clock }) {
 
   // ---- events
   on(G, 'swing', (e) => { actors.swing(e); fx.arc(e.x ?? h().x, e.z ?? h().z, e.ang || 0, e.heavy ? 3 : e.n, e.hot ? 0xff8a20 : 0xcfe0ff, e.heavy ? 0.6 : 0.45); });
+  const sparked = new WeakMap();
   on(G, 'enemyHit', (ev) => {
+    if (!ev.heavy && ev.e) { if (t - (sparked.get(ev.e) ?? -1) < 0.2) return; sparked.set(ev.e, t); }
     const big = ev.heavy || ev.e?.kind === 'brute' || ev.e?.elite, boss = ev.e?.boss;
     const y = boss ? 2.2 : 0.8;
-    fx.burst(ev.x, y, ev.z, ev.heavy ? 9 : 4, ev.src === 'burn' ? PAL.fire : 0xfff2c8, ev.heavy ? 7 : 4.5, ev.heavy ? 0.18 : 0.12, 0.22);
+    fx.burst(ev.x, y, ev.z, ev.heavy ? 9 : 4, ev.src === 'burn' ? PAL.fire : ev.src === 'blade' ? 0xfff2c8 : 0x6478c8, ev.heavy ? 7 : 4.5, ev.heavy ? 0.18 : 0.12, 0.22);
     if (ev.src !== 'blade') return;
     if (ev.heavy) { clock.hitstop(big ? 0.055 : 0.035); shake(boss ? 0.35 : 0.22, boss ? 0.4 : 0.25); fx.ring(ev.x, ev.z, 0.3, 1.6, 0.2, 0xfff2c8, false, 0.6); }
   });
@@ -135,6 +137,20 @@ export function createView({ canvas, G, clock }) {
   });
   on(G, 'won', () => { for (let i = 0; i < 80; i++) fx.glow(h().x + (Math.random() - 0.5) * 14, Math.random() * 1, h().z + (Math.random() - 0.5) * 18, 0, 0.6 + Math.random() * 1.6, 0, 2.5 + Math.random() * 2, 0.14, i % 2 ? PAL.ember : 0xffffff); });
 
+  // draw everything once (hidden effects included) so no shader compiles in the middle of a fight
+  function prewarm() {
+    world.warm(); fx.warm();
+    const undo = [];
+    scene.traverse((o) => {
+      const { visible, frustumCulled, count } = o;
+      undo.push(() => { o.visible = visible; o.frustumCulled = frustumCulled; if (o.isInstancedMesh) o.count = count; });
+      o.visible = true; o.frustumCulled = false; if (o.isInstancedMesh && !count) o.count = 1;
+    });
+    renderer.compile(scene, camera); renderer.render(scene, camera);
+    for (const f of undo) f();
+  }
+  prewarm();
+
   function resize(w, hh, d = 1) {
     W = w; H = hh; dpr = Math.min(d, 2); ratio = ratio < 1 ? ratio : 1;
     renderer.setPixelRatio(Math.max(1, dpr * ratio)); renderer.setSize(w, hh, false);
@@ -185,7 +201,7 @@ export function createView({ canvas, G, clock }) {
     // light: warm hearth flicker, silver night under a full moon
     const m = moonFull ? 1 : (G.moon || 0) * 0.3;
     silver += (m - silver) * Math.min(1, real * 2);
-    hemi.intensity = 1.9 + silver * 1.1; hemi.color.copy(hemiBase).lerp(hemiSilver, silver); moon.intensity = 1.5 + silver;
+    hemi.intensity = 1.9 + silver * 0.6; hemi.color.copy(hemiBase).lerp(hemiSilver, silver); moon.intensity = 1.5 + silver * 0.5;
     fire.intensity = 28 + Math.sin(t * 11) * 3 + Math.sin(t * 27) * 2;
     if (sweep) {
       sweep.t += dt;
