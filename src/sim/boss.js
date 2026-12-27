@@ -1,11 +1,13 @@
 // The final fight. Specification: docs/SPOILERS.md.
-import { TAU, LANDS, dist, angTo, rand, emit, on, novelty, addTelegraph, damageBeacon, dropLoot, statusSpeed, nid } from './core.js';
+import { TAU, LANDS, dist, angTo, angDiff, clamp, rand, emit, on, novelty, addTelegraph, damageBeacon, dropLoot, statusSpeed, nid } from './core.js';
 import { BOSS } from './balance.js';
 import { spawnRing } from './enemies.js';
 
 const ARMOR = 0.35;
 const DMG = { crownfall: 42, reap: 28, decree: 34, verdict: 28 };
 const PHASE1 = ['crownfall', 'reap', 'decree'];
+// Crownfall follows the hero, then locks where he is heading and stays still for LOCKED s
+const LOCKED = 0.85, CROWN_R = 3, KIN_RANGE = 8, KIN_PULL = 0.6;
 
 export function spawnBoss(G) {
   if (G.boss) return G.boss;
@@ -13,7 +15,7 @@ export function spawnBoss(G) {
   const e = { id: nid(G), kind: 'boss', boss: true, name: "Nobody's King", x, z, px: x, pz: z, vx: 0, vz: 0, kx: 0, kz: 0,
     face: angTo({ x, z }, G.hero), t: 0, st: 0, state: 'intro', phase: 1, armor: ARMOR, invuln: true, dead: false,
     hp: BOSS.hp, maxHp: BOSS.hp, r: BOSS.r, speed: BOSS.speed, dmg: 0, ember: 0, elite: false,
-    attack: null, last: null, bag: [], chain: 0, rest: 0.8, tgs: [] };
+    attack: null, last: null, bag: [], chain: 0, rest: 0.8, tgs: [], decoy: null, mv: { vx: 0, vz: 0, w: 0, th: null } };
   G.enemies.push(e); G.boss = e;
   emit(G, 'spawn', { e }); emit(G, 'bossSpawn'); emit(G, 'bossIntro'); novelty(G, 'boss');
   return e;
@@ -51,38 +53,75 @@ function draw(G, e) {
   return e.bag.splice(e.bag.findIndex((a) => a !== e.last), 1)[0];
 }
 
-function jump(G, e, windup) {
-  const h = G.hero;
-  e.from = { x: e.x, z: e.z }; e.to = { x: h.x, z: h.z }; e.leapT = windup; e.face = angTo(e, h);
-  set(e, 'leap');
-  cast(G, e, { shape: 'circle', x: h.x, z: h.z, r: 3.4, windup, dmg: DMG.crownfall });
+/** Watch how the hero moves: velocity and how steadily his heading turns. */
+function track(G, e, dt) {
+  const h = G.hero, m = e.mv, vx = (h.x - h.px) / dt, vz = (h.z - h.pz) / dt, v = Math.hypot(vx, vz);
+  if (v > 9) return; // dash, flight or respawn says nothing about his path
+  const th = v > 1 ? Math.atan2(vz, vx) : null;
+  const rate = th === null || m.th === null ? 0 : clamp(angDiff(th, m.th) / dt, -4, 4);
+  m.w += (rate - m.w) * Math.min(1, dt / 0.4);
+  m.vx = vx; m.vz = vz; m.th = th;
+}
+/** Where an attack aimed t seconds ahead should go: along his curve, or at the stone kin that drew it. */
+function aim(G, e, t) {
+  const h = G.hero, { vx, vz, w, th } = e.mv;
+  if (e.decoy) return { x: e.decoy.x, z: e.decoy.z };
+  if (th === null) return { x: h.x, z: h.z };
+  const v = Math.hypot(vx, vz), k = t * e.lead;
+  if (Math.abs(w) < 0.15) return { x: h.x + vx * k, z: h.z + vz * k };
+  return { x: h.x + (v / w) * (Math.sin(th + w * k) - Math.sin(th)), z: h.z - (v / w) * (Math.cos(th + w * k) - Math.cos(th)) };
 }
 
+function jump(G, e, windup) {
+  const t = e.decoy || G.hero;
+  e.from = { x: e.x, z: e.z }; e.to = { x: t.x, z: t.z }; e.leapT = windup; e.face = angTo(e, t);
+  set(e, 'leap'); e.locked = false;
+  e.crown = cast(G, e, { shape: 'circle', x: t.x, z: t.z, r: CROWN_R, windup, dmg: DMG.crownfall });
+}
+function steerCrown(G, e) {
+  if (e.locked) return;
+  const lock = e.leapT - LOCKED;
+  e.locked = e.st >= lock;
+  e.to = aim(G, e, e.locked ? LOCKED : 0);
+  e.crown.x = e.to.x; e.crown.z = e.to.z;
+}
+
+/** Lines of the Verdict: one on the hero, one where he is heading, the rest fanned to the other side. */
 function fan(G, e, offset, windup) {
-  for (let i = 0; i < e.lines; i++)
-    cast(G, e, { shape: 'line', x: e.x, z: e.z, ang: e.aim + (i - (e.lines - 1) / 2) * 0.5 + offset, len: 16, w: 1.3, windup, dmg: DMG.verdict });
+  const now = angTo(e, e.decoy || G.hero) + offset, lead = angTo(e, aim(G, e, windup));
+  const side = angDiff(lead, now) < 0 ? -0.5 : 0.5;
+  const angs = [now, lead];
+  for (let i = 1; angs.length < e.lines; i++) angs.push(now - side * i);
+  for (const ang of angs) cast(G, e, { shape: 'line', x: e.x, z: e.z, ang, len: 16, w: 1.3, windup, dmg: DMG.verdict });
 }
 
 function attack(G, e, name) {
-  const h = G.hero, a = angTo(e, h), p2 = e.phase === 2;
-  e.attack = e.last = name; e.face = e.aim = a; e.tgs = [];
+  const h = G.hero, p2 = e.phase === 2;
+  const kin = G.decoys.find((d) => !d.dead && dist(d, e) < KIN_RANGE);
+  e.decoy = kin && name !== 'decree' && rand(G) < KIN_PULL ? kin : null;
+  e.lead = 0.75 + rand(G) * 0.3;
+  const a = angTo(e, e.decoy || h);
+  e.attack = e.last = name; e.face = a; e.tgs = [];
   emit(G, 'bossAttack', { name });
-  if (name === 'crownfall') { e.chain = p2 ? 2 + Math.floor(rand(G) * 2) : 1; return jump(G, e, 1.1); }
+  if (name === 'crownfall') { e.chain = p2 ? 2 + Math.floor(rand(G) * 2) : 1; return jump(G, e, 1.4); }
   set(e, 'windup');
-  if (name === 'reap') { // two overlapping swings, both cover the hero's spot, the back stays safe
-    const side = rand(G) < 0.5 ? 0.45 : -0.45;
-    [side, -side].forEach((o, i) => cast(G, e, { shape: 'cone', x: e.x, z: e.z, ang: a + o, half: 1.15, r: 6, windup: 0.9 + i * 0.55, dmg: DMG.reap }));
+  if (name === 'reap') { // two swings, the second where he would be by then; the back stays safe
+    const side = rand(G) < 0.5 ? 0.3 : -0.3;
+    [side, -side].forEach((o, i) => {
+      const windup = 0.9 + i * 0.55;
+      cast(G, e, { shape: 'cone', x: e.x, z: e.z, ang: angTo(e, aim(G, e, windup)) + o, half: 1.15, r: 6, windup, dmg: DMG.reap });
+    });
     e.dur = 1.55;
-  } else if (name === 'decree') { // gaps lie beside the hero, never on him
+  } else if (name === 'decree') { // gaps lie beside the place he is heading to, never on it
     const o = (rand(G) < 0.5 ? 1 : -1) * (0.65 + rand(G) * 0.35);
     for (let i = 0; i < (p2 ? 2 : 1); i++) {
-      const g = a + o * (1 + i * 0.4);
-      cast(G, e, { shape: 'ring', x: e.x, z: e.z, r1: 13, speed: 6.5, w: 1, windup: 0.9 + i * 0.7, dmg: DMG.decree,
+      const windup = 0.9 + i * 0.7, g = angTo(e, aim(G, e, windup + dist(e, h) / 6.5)) + o * (1 + i * 0.4);
+      cast(G, e, { shape: 'ring', x: e.x, z: e.z, r1: 13, speed: 6.5, w: 1, windup, dmg: DMG.decree,
         gaps: [{ ang: g, half: 0.38 }, { ang: g + Math.PI, half: 0.38 }] });
     }
     e.dur = p2 ? 2.3 : 1.6;
   } else {
-    e.lines = 3 + Math.floor(rand(G) * 3); e.second = false; fan(G, e, 0, 1); e.dur = 1.9;
+    e.lines = 3 + Math.floor(rand(G) * 3); e.second = false; fan(G, e, 0, 1); e.dur = 1.95;
   }
 }
 
@@ -105,6 +144,7 @@ export function update(G, dt) {
   const e = G.boss, h = G.hero;
   if (!e || e.dead) return;
   e.t += dt; e.st += dt;
+  track(G, e, dt);
   if (h.dead) return approach(G, e, G.lands.hearth, 3, dt);
   if (e.state === 'wait') { e.rest = 1.5; set(e, 'walk'); }
   if (e.state !== 'intro') G.stats.bossTime += dt;
@@ -114,7 +154,7 @@ export function update(G, dt) {
     if (e.st >= (e.state === 'intro' ? 2 : 2.5)) { e.invuln = false; e.rest = 0.8; set(e, 'walk'); }
   } else if (e.state === 'walk') {
     approach(G, e, h, 3, dt);
-    if (e.st < e.rest) return;
+    if (e.st < e.rest || h.airborne > 0) return; // no swinging at someone in mid air
     const d = dist(e, h);
     if (d > 9) {
       if (e.last !== 'crownfall') return attack(G, e, 'crownfall');
@@ -131,13 +171,14 @@ export function update(G, dt) {
     const name = e.next; e.next = null;
     attack(G, e, name);
   } else if (e.state === 'leap') {
+    if (e.attack) steerCrown(G, e);
     const k = Math.min(1, e.st / e.leapT);
     e.x = e.from.x + (e.to.x - e.from.x) * k; e.z = e.from.z + (e.to.z - e.from.z) * k;
     if (k < 1) return;
     if (!e.attack) { e.rest = 0.4; return set(e, 'walk'); }
-    if (--e.chain > 0) jump(G, e, 1); else set(e, 'open');
+    if (--e.chain > 0) jump(G, e, 1.3); else set(e, 'open');
   } else if (e.state === 'windup') {
-    if (e.attack === 'verdict' && !e.second && e.st >= 1) { e.second = true; fan(G, e, 0.25, 0.8); }
+    if (e.attack === 'verdict' && !e.second && e.st >= 1) { e.second = true; fan(G, e, 0.25, 0.85); }
     if (e.st >= e.dur) set(e, 'open');
   } else if (e.state === 'open') {
     // step off the hero after landing on him

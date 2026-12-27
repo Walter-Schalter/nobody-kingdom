@@ -89,6 +89,17 @@ test('raid starts and ends', () => {
   assert.equal(G.flags.director.raids, 1);
 });
 
+test('a raid cut off by a reload comes back, a won run shows its end again', () => {
+  const G = make({ lands: ['quarry', 'briar', 'gale', 'frost'] });
+  run(G, 30, revive);
+  assert.ok(G.raid);
+  assert.equal(G.flags.director.raids, 0);
+  const W = make({ phase: 'won' });
+  run(W, 3);
+  assert.equal(seen(W, 'won').length, 1);
+  assert.equal(W.enemies.length, 0);
+});
+
 const fight = (G) => { revive(G); for (const e of G.enemies) if (!e.boss && e.t++ > 600) C.killEnemy(G, e, 'blade'); };
 
 test('siege runs three waves, then the boss', () => {
@@ -124,6 +135,20 @@ test('standing still never wins', () => {
     });
     assert.ok(G.boss && !G.boss.dead, 'seed ' + seed);
     assert.ok(firstDeath && firstDeath < 3 + 2 + 16, 'died at ' + firstDeath);
+  }
+});
+
+test('walking a fixed circle does not avoid the hits', () => {
+  for (const seed of [1, 2]) {
+    const G = make({ seed, lands: ALL, phase: 'boss' });
+    const h = G.hero; h.hp = h.maxHp = 160;
+    let a = 0;
+    run(G, 100, () => {
+      revive(G);
+      a += (6.2 / 4) * C.DT;
+      h.px = h.x; h.pz = h.z; h.x = Math.cos(a) * 4; h.z = Math.sin(a) * 4;
+    });
+    assert.ok(seen(G, 'heroDied').length >= 4, 'seed ' + seed + ' deaths ' + seen(G, 'heroDied').length);
   }
 });
 

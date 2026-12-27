@@ -1,5 +1,5 @@
 // Composes the systems. Owned by the lead.
-import { makeState, DT, updateTelegraphs, updateProjectiles, updatePickups, updateStatuses, sweep, emit } from './core.js';
+import { makeState, DT, updateTelegraphs, updateProjectiles, updatePickups, updateStatuses, sweep, emit, restoreRare } from './core.js';
 import * as hero from './hero.js';
 import * as skills from './skills.js';
 import * as enemies from './enemies.js';
@@ -17,6 +17,7 @@ export function createGame({ seed = 1, save = null, apply = null } = {}) {
   const G = makeState(seed);
   if (save && apply) apply(G, save);
   for (const s of SYSTEMS) s.init(G);
+  restoreRare(G);
   return G;
 }
 

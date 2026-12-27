@@ -212,8 +212,10 @@ export function updateProjectiles(G, dt) {
 // ---- pickups: kind 'ember' | 'ore' | 'berry' (magnetic) | 'shiny' | 'void' (must be walked onto)
 export function addPickup(G, kind, n, x, z) {
   const p = { id: nid(G), kind, n, x, z, px: x, pz: z, t: 0, vx: range(G, -3, 3), vz: range(G, -3, 3) };
+  if (kind === 'shiny' || kind === 'void') G.flags.rare = { kind, x, z }; // survives a reload, see restoreRare
   G.pickups.push(p); emit(G, 'drop', { p }); return p;
 }
+export function restoreRare(G) { const r = G.flags.rare; if (r) addPickup(G, r.kind, 1, r.x, r.z); }
 export function dropLoot(G, kind, n, x, z) { // few orbs, big values
   const orbs = Math.min(n, 5); let left = n;
   for (let i = 0; i < orbs; i++) { const v = Math.ceil(left / (orbs - i)); left -= v; addPickup(G, kind, v, x, z); }
@@ -233,7 +235,7 @@ export function updatePickups(G, dt) {
       p.pull = true; const s = Math.min(d, (9 + p.t * 4) * dt); p.x += ((h.x - p.x) / (d || 1)) * s; p.z += ((h.z - p.z) / (d || 1)) * s;
     } else if (rare && stranded && d > 1.5) { const s = 3 * dt; p.x += ((h.x - p.x) / d) * s; p.z += ((h.z - p.z) / d) * s; if (isWalkable(G, p.x, p.z)) p.stray = false; }
     if (d < (rare ? 0.9 : 0.6)) {
-      p.dead = true;
+      p.dead = true; if (rare) G.flags.rare = null;
       if (p.kind === 'ember') { G.res.ember += p.n; G.stats.embers += p.n; }
       else if (p.kind === 'ore') { G.res.ore += p.n; G.stats.ore += p.n; }
       else if (p.kind === 'berry') healHero(G, p.n);

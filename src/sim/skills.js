@@ -56,7 +56,7 @@ function equip(G, id) {
   for (const d of G.decoys) d.dead = true;
   S.id = id;
   // a swap never arrives charged, so the pedestals are no free recharge
-  if (swap) { K.charges = 0; K.recharge = TUNE.rift.recharge; K.kinCd = TUNE.kin.cd / 2; }
+  if (swap) { K.charges = 0; K.recharge = TUNE.rift.recharge; K.kinCd = TUNE.kin.cd / 2; G.flags.skills.moon = 0; }
   K.wasReady = false;
   emit(G, 'skillPick', { id }); novelty(G, 'skill:' + id);
 }

@@ -24,6 +24,7 @@ export function init(G) {
   const s = (G.dir = { spawnAt: G.t + 1.5, cycle: G.t, first: true, eliteAt: 0, raidAt: 0, siegeAt: 0, waveAt: 0, bossAt: 0, group: 0, groupAt: 0, waveStart: 0 });
   if (G.phase === 'siege') { G.flags.director.wave ||= 1; G.siege = { wave: G.flags.director.wave, waves: 3, left: 0, next: 3 }; s.waveAt = G.t + 3; }
   if (G.phase === 'boss') s.bossAt = G.t + 3;
+  if (G.phase === 'won') after(G, 1, () => emit(G, 'won')); // reloaded after the victory: end screen again
   G.raid = null;
   on(G, 'bossDown', () => {
     G.phase = 'won';
@@ -68,7 +69,7 @@ function raids(G, s) {
     const left = G.raid.list.filter((e) => !e.dead).length;
     G.raid.left = left;
     if (left && G.t < G.raid.until) return;
-    G.raid = null; emit(G, 'raidEnd');
+    G.raid = null; f.raids++; emit(G, 'raidEnd'); // counted only now, so a reload replays it
     dropLoot(G, 'ember', Math.round(range(G, 8, 15)), G.hero.x, G.hero.z);
     return;
   }
@@ -78,7 +79,7 @@ function raids(G, s) {
   if (G.t < s.raidAt) return;
   const ang = range(G, 0, TAU), list = [];
   for (let i = 0; i < r.n; i++) { const e = spawnRing(G, 'raider', { ang }); if (e) list.push(e); }
-  s.raidAt = 0; f.raids++;
+  s.raidAt = 0;
   G.raid = { left: list.length, list, until: G.t + 40 };
   emit(G, 'raidStart'); novelty(G, 'raid');
 }
